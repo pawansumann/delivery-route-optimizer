@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delivery Route Optimizer (TSP + OSRM)</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, Arial, sans-serif; }
+        body { display: flex; height: 100vh; background: #0f172a; color: #f8fafc; }
+        #sidebar {
+            width: 360px; padding: 20px; background: #1e293b;
+            display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+            border-right: 1px solid #334155;
+        }
+        h2 { font-size: 20px; color: #38bdf8; }
+        h3 { font-size: 14px; color: #cbd5e1; margin-top: 4px; }
+        p.hint { font-size: 13px; color: #94a3b8; line-height: 1.4; }
+        .btn-row { display: flex; gap: 8px; }
+        button {
+            flex: 1; padding: 10px 12px; border: none; border-radius: 6px; cursor: pointer;
+            font-weight: bold; font-size: 13px;
+        }
+        #optimizeBtn { background: #22c55e; color: #052e16; }
+        #optimizeBtn:hover { background: #16a34a; }
+        #clearBtn { background: #475569; color: #f8fafc; }
+        #clearBtn:hover { background: #64748b; }
+        #result {
+            padding: 12px; background: #0f172a; border-radius: 6px;
+            font-size: 13px; border: 1px solid #334155; line-height: 1.6;
+        }
+        .badge {
+            display: inline-block; background: #166534; color: #bbf7d0;
+            padding: 2px 6px; border-radius: 4px; font-size: 12px; font-weight: bold;
+        }
+        ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+        li {
+            background: #0f172a; padding: 8px 10px; border-radius: 4px;
+            border-left: 3px solid #38bdf8;
+        }
+        li.history-item { border-left-color: #a855f7; cursor: pointer; }
+        li.history-item:hover { background: #1e293b; }
+        .num-pin {
+            background: #2563eb; color: white; border: 2px solid white;
+            border-radius: 50%; width: 26px; height: 26px;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+        }
+        .num-pin.start { background: #16a34a; }
+        #map { flex: 1; height: 100%; }
+    </style>
+</head>
+<body>
+    <div id="sidebar">
+        <h2>Delivery Route Optimizer</h2>
+        <p class="hint">Map par click karke stops add karo, ya Jaipur ke sample stops ko <b>real roads (OSRM)</b> par optimize karo.</p>
+
+        <div class="btn-row">
+            <button id="optimizeBtn">Optimize Route</button>
+            <button id="clearBtn">Clear Stops</button>
+        </div>
+
+        <div id="result">Status: Ready</div>
+
+        <div>
+            <h3>Stops Order</h3>
+            <ul id="stopsList" style="margin-top: 6px;"></ul>
+        </div>
+
+        <div>
+            <h3>Saved History (SQLite)</h3>
+            <ul id="historyList" style="margin-top: 6px;"></ul>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const map = L.map("map").setView([26.895, 75.79], 12);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(map);
+
+        let markers = [];
+        let routeLine = null;
+        let stops = [
+            { name: "Warehouse (Malviya Nagar)", lat: 26.8549, lon: 75.8243 },
+            { name: "Vaishali Nagar", lat: 26.9124, lon: 75.7438 },
+            { name: "C-Scheme", lat: 26.9061, lon: 75.8037 },
+            { name: "Mansarovar", lat: 26.8682, lon: 75.7634 },
+            { name: "Bani Park", lat: 26.9255, lon: 75.7897 }
+        ];
+
+        function createNumberIcon(num, isStart) {
+            return L.divIcon({
+                className: "",
+                html: `<div class="num-pin ${isStart ? 'start' : ''}">${num}</div>`,
+                iconSize: [26, 26],
+                iconAnchor: [13, 13]
+            });
+        }
+
+        function renderStops(ordered = false) {
+            markers.forEach(m => map.removeLayer(m));
+            markers = [];
+
+            const list = document.getElementById("stopsList");
+            list.innerHTML = "";
+
+            stops.forEach((stop, index) => {
+                const isStart = index === 0;
+                const marker = L.marker([stop.lat, stop.lon], {
+                    icon: createNumberIcon(index + 1, isStart)
+                })
+                    .addTo(map)
+                    .bindPopup(`<b>${index + 1}. ${stop.name}</b>`);
+                markers.push(marker);
+
+                const li = document.createElement("li");
+                li.textContent = `${index + 1}. ${stop.name}`;
+                if (ordered && isStart) li.style.borderLeftColor = "#22c55e";
+                list.appendChild(li);
+            });
+        }
+
+        async function drawRoadRoute(orderedStops) {
+            if (routeLine) map.removeLayer(routeLine);
+            const coordStr = orderedStops.map(s => `${s.lon},${s.lat}`).join(";");
+            const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`;
+
+            try {
+                const res = await fetch(osrmUrl);
+                const osrmData = await res.json();
+                if (osrmData.code === "Ok" && osrmData.routes.length > 0) {
+                    const route = osrmData.routes[0];
+                    const roadCoords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+                    routeLine = L.polyline(roadCoords, { color: "#22c55e", weight: 5, opacity: 0.9 }).addTo(map);
+                    map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+                    return {
+                        roadKm: (route.distance / 1000).toFixed(2),
+                        durationMin: Math.round(route.duration / 60)
+                    };
+                }
+            } catch (err) {
+                console.warn("OSRM fallback to straight line:", err);
+            }
+
+            // Fallback agar OSRM down ho
+            const coords = orderedStops.map(s => [s.lat, s.lon]);
+            routeLine = L.polyline(coords, { color: "#22c55e", weight: 4, dashArray: "6,6" }).addTo(map);
+            map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
+            return null;
+        }
+
+        async function loadHistory() {
+            const res = await fetch("/api/routes");
+            const data = await res.json();
+            const historyList = document.getElementById("historyList");
+            historyList.innerHTML = "";
+
+            (data.routes || []).slice(0, 5).forEach(r => {
+                const li = document.createElement("li");
+                li.className = "history-item";
+                li.textContent = `Route #${r.id} — ${r.optimized_order.length} stops (${r.total_distance_km} km)`;
+                li.onclick = async () => {
+                    stops = r.optimized_order;
+                    renderStops(true);
+                    const road = await drawRoadRoute(stops);
+                    document.getElementById("result").innerHTML =
+                        `<b>Loaded Route #${r.id}</b><br>` +
+                        (road ? `Road: <b>${road.roadKm} km</b> (~${road.durationMin} min)` : `Straight-line: <b>${r.total_distance_km} km</b>`);
+                };
+                historyList.appendChild(li);
+            });
+        }
+
+        map.on("click", (e) => {
+            const name = `Stop ${stops.length + 1}`;
+            stops.push({ name, lat: e.latlng.lat, lon: e.latlng.lng });
+            renderStops();
+        });
+
+        document.getElementById("optimizeBtn").addEventListener("click", async () => {
+            if (stops.length < 2) {
+                document.getElementById("result").textContent = "Kam se kam 2 stops add karo!";
+                return;
+            }
+
+            document.getElementById("result").textContent = "Optimizing & fetching real roads...";
+
+            const res = await fetch("/api/optimize", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ locations: stops })
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                document.getElementById("result").textContent = "Error: " + (data.detail || "Something went wrong");
+                return;
+            }
+
+            stops = data.optimized_order;
+            renderStops(true);
+            const road = await drawRoadRoute(stops);
+
+            let html = `<b>Optimized! (Route #${data.route_id})</b><br>`;
+            if (road) {
+                html += `Real Road: <b>${road.roadKm} km</b> (~<b>${road.durationMin} min</b>)<br>`;
+            }
+            html += `Before: ${data.original_distance_km} km → After: ${data.total_distance_km} km<br>`;
+            html += `<span class="badge">Saved ${data.saved_km} km (${data.saved_percent}%)</span>`;
+            document.getElementById("result").innerHTML = html;
+
+            loadHistory();
+        });
+
+        document.getElementById("clearBtn").addEventListener("click", () => {
+            stops = [];
+            if (routeLine) map.removeLayer(routeLine);
+            renderStops();
+            document.getElementById("result").textContent = "Cleared. Map par click karke stops add karo.";
+        });
+
+        renderStops();
+        loadHistory();
+    </script>
+</body>
+</html>
