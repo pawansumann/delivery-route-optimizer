@@ -198,10 +198,14 @@
                 delBtn.className = "icon-btn del";
                 delBtn.textContent = "✕";
                 delBtn.onclick = () => {
-                    stops.splice(index, 1);
-                    if (routeLine) map.removeLayer(routeLine);
-                    renderStops(false);
-                };
+    stops.splice(index, 1);
+    if (routeLine) {
+        map.removeLayer(routeLine);
+        routeLine = null;
+    }
+    document.getElementById("result").textContent = "Stops changed. Click 'Optimize Route' to recalculate.";
+    renderStops(false);
+};
 
                 actions.appendChild(editBtn);
                 actions.appendChild(delBtn);
@@ -332,12 +336,26 @@
             });
         }
 
-        map.on("click", (e) => {
-            const name = prompt("Enter stop name:", `Stop ${stops.length + 1}`);
-            if (!name || !name.trim()) return;
-            stops.push({ name: name.trim(), lat: e.latlng.lat, lon: e.latlng.lng });
-            renderStops(false);
-        });
+        map.on("contextmenu", async (e) => {
+    const { lat, lng } = e.latlng;
+    let placeName = `Pin (${lat.toFixed(3)}, ${lng.toFixed(3)})`;
+    try {
+        const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`);
+        const data = await res.json();
+        if (data.features && data.features.length > 0) {
+            const p = data.features[0].properties;
+            placeName = p.name || p.street || p.city || placeName;
+        }
+    } catch (err) {
+        console.warn("Reverse geocode failed:", err);
+    }
+    stops.push({ name: placeName, lat, lon: lng });
+    if (routeLine) {
+        map.removeLayer(routeLine);
+        routeLine = null;
+    }
+    renderStops(false);
+});
 
         document.getElementById("optimizeBtn").addEventListener("click", async () => {
             if (stops.length < 2) {
