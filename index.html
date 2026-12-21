@@ -9,15 +9,37 @@
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, Arial, sans-serif; }
         body { display: flex; height: 100vh; background: #0f172a; color: #f8fafc; }
         #sidebar {
-            width: 360px; padding: 20px; background: #1e293b;
-            display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+            width: 370px; padding: 18px; background: #1e293b;
+            display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
             border-right: 1px solid #334155;
         }
-        h2 { font-size: 20px; color: #38bdf8; }
-        h3 { font-size: 14px; color: #cbd5e1; margin-top: 4px; }
-        p.hint { font-size: 13px; color: #94a3b8; line-height: 1.4; }
+        h2 { font-size: 19px; color: #38bdf8; }
+        h3 { font-size: 13px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.5px; }
+        p.hint { font-size: 12px; color: #94a3b8; line-height: 1.4; }
+        
+        /* Search Box Styles */
+        .search-box { display: flex; gap: 6px; position: relative; }
+        .search-box input {
+            flex: 1; padding: 9px 10px; border-radius: 6px; border: 1px solid #475569;
+            background: #0f172a; color: #f8fafc; font-size: 13px; outline: none;
+        }
+        .search-box input:focus { border-color: #38bdf8; }
+        #searchBtn {
+            background: #38bdf8; color: #082f49; border: none; border-radius: 6px;
+            padding: 0 12px; font-weight: bold; font-size: 13px; cursor: pointer;
+        }
+        #searchResults {
+            background: #0f172a; border: 1px solid #475569; border-radius: 6px;
+            max-height: 150px; overflow-y: auto; display: none;
+        }
+        .search-item {
+            padding: 8px 10px; font-size: 12px; cursor: pointer;
+            border-bottom: 1px solid #1e293b; color: #e2e8f0;
+        }
+        .search-item:hover { background: #334155; }
+
         .btn-row { display: flex; gap: 8px; }
-        button {
+        button.action-btn {
             flex: 1; padding: 10px 12px; border: none; border-radius: 6px; cursor: pointer;
             font-weight: bold; font-size: 13px;
         }
@@ -25,21 +47,37 @@
         #optimizeBtn:hover { background: #16a34a; }
         #clearBtn { background: #475569; color: #f8fafc; }
         #clearBtn:hover { background: #64748b; }
+
         #result {
-            padding: 12px; background: #0f172a; border-radius: 6px;
-            font-size: 13px; border: 1px solid #334155; line-height: 1.6;
+            padding: 10px 12px; background: #0f172a; border-radius: 6px;
+            font-size: 12.5px; border: 1px solid #334155; line-height: 1.5;
         }
         .badge {
             display: inline-block; background: #166534; color: #bbf7d0;
-            padding: 2px 6px; border-radius: 4px; font-size: 12px; font-weight: bold;
+            padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold;
         }
-        ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-        li {
-            background: #0f172a; padding: 8px 10px; border-radius: 4px;
+
+        ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+        li.stop-item {
+            background: #0f172a; padding: 7px 9px; border-radius: 5px;
             border-left: 3px solid #38bdf8;
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
         }
-        li.history-item { border-left-color: #a855f7; cursor: pointer; }
-        li.history-item:hover { background: #1e293b; }
+        .stop-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .stop-actions { display: flex; gap: 4px; }
+        .icon-btn {
+            background: #1e293b; color: #cbd5e1; border: 1px solid #334155;
+            border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer;
+        }
+        .icon-btn:hover { background: #334155; color: #fff; }
+        .icon-btn.del:hover { background: #991b1b; border-color: #ef4444; }
+
+        li.history-item {
+            background: #0f172a; padding: 7px 9px; border-radius: 4px;
+            border-left: 3px solid #a855f7; cursor: pointer;
+        }
+        li.history-item:hover { background: #334155; }
+
         .num-pin {
             background: #2563eb; color: white; border: 2px solid white;
             border-radius: 50%; width: 26px; height: 26px;
@@ -52,18 +90,28 @@
 </head>
 <body>
     <div id="sidebar">
-        <h2>Delivery Route Optimizer</h2>
-        <p class="hint">Map par click karke stops add karo, ya Jaipur ke sample stops ko <b>real roads (OSRM)</b> par optimize karo.</p>
+        <div>
+            <h2>Delivery Route Optimizer</h2>
+            <p class="hint">Naam search karke location add karo (ya map par click karo), stops edit/delete karo aur real roads par optimize karo.</p>
+        </div>
+
+        <div>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="Search place (e.g. MI Road Jaipur)..." />
+                <button id="searchBtn">Find</button>
+            </div>
+            <div id="searchResults"></div>
+        </div>
 
         <div class="btn-row">
-            <button id="optimizeBtn">Optimize Route</button>
-            <button id="clearBtn">Clear Stops</button>
+            <button id="optimizeBtn" class="action-btn">Optimize Route</button>
+            <button id="clearBtn" class="action-btn">Clear Stops</button>
         </div>
 
         <div id="result">Status: Ready</div>
 
         <div>
-            <h3>Stops Order</h3>
+            <h3>Stops (<span id="stopCount">0</span>)</h3>
             <ul id="stopsList" style="margin-top: 6px;"></ul>
         </div>
 
@@ -88,8 +136,7 @@
             { name: "Warehouse (Malviya Nagar)", lat: 26.8549, lon: 75.8243 },
             { name: "Vaishali Nagar", lat: 26.9124, lon: 75.7438 },
             { name: "C-Scheme", lat: 26.9061, lon: 75.8037 },
-            { name: "Mansarovar", lat: 26.8682, lon: 75.7634 },
-            { name: "Bani Park", lat: 26.9255, lon: 75.7897 }
+            { name: "Mansarovar", lat: 26.8682, lon: 75.7634 }
         ];
 
         function createNumberIcon(num, isStart) {
@@ -107,6 +154,7 @@
 
             const list = document.getElementById("stopsList");
             list.innerHTML = "";
+            document.getElementById("stopCount").textContent = stops.length;
 
             stops.forEach((stop, index) => {
                 const isStart = index === 0;
@@ -118,11 +166,90 @@
                 markers.push(marker);
 
                 const li = document.createElement("li");
-                li.textContent = `${index + 1}. ${stop.name}`;
+                li.className = "stop-item";
                 if (ordered && isStart) li.style.borderLeftColor = "#22c55e";
+
+                const nameSpan = document.createElement("span");
+                nameSpan.className = "stop-name";
+                nameSpan.title = stop.name;
+                nameSpan.textContent = `${index + 1}. ${stop.name}`;
+
+                const actions = document.createElement("div");
+                actions.className = "stop-actions";
+
+                const editBtn = document.createElement("button");
+                editBtn.className = "icon-btn";
+                editBtn.textContent = "Edit";
+                editBtn.onclick = () => {
+                    const updated = prompt("Stop ka naya naam likho:", stop.name);
+                    if (updated && updated.trim()) {
+                        stops[index].name = updated.trim();
+                        renderStops(ordered);
+                    }
+                };
+
+                const delBtn = document.createElement("button");
+                delBtn.className = "icon-btn del";
+                delBtn.textContent = "✕";
+                delBtn.onclick = () => {
+                    stops.splice(index, 1);
+                    if (routeLine) map.removeLayer(routeLine);
+                    renderStops(false);
+                };
+
+                actions.appendChild(editBtn);
+                actions.appendChild(delBtn);
+                li.appendChild(nameSpan);
+                li.appendChild(actions);
                 list.appendChild(li);
             });
         }
+
+        // Location Search via OpenStreetMap Nominatim API
+        async function searchLocation() {
+            const query = document.getElementById("searchInput").value.trim();
+            const resultsBox = document.getElementById("searchResults");
+            if (!query) return;
+
+            resultsBox.style.display = "block";
+            resultsBox.innerHTML = `<div class="search-item">Searching...</div>`;
+
+            try {
+                const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`;
+                const res = await fetch(url);
+                const data = await res.json();
+
+                if (!data.length) {
+                    resultsBox.innerHTML = `<div class="search-item">Koi location nahi mili.</div>`;
+                    return;
+                }
+
+                resultsBox.innerHTML = "";
+                data.forEach(place => {
+                    const item = document.createElement("div");
+                    item.className = "search-item";
+                    const shortName = place.display_name.split(",").slice(0, 2).join(",");
+                    item.textContent = place.display_name;
+                    item.onclick = () => {
+                        const lat = parseFloat(place.lat);
+                        const lon = parseFloat(place.lon);
+                        stops.push({ name: shortName, lat, lon });
+                        renderStops(false);
+                        map.setView([lat, lon], 14);
+                        resultsBox.style.display = "none";
+                        document.getElementById("searchInput").value = "";
+                    };
+                    resultsBox.appendChild(item);
+                });
+            } catch (err) {
+                resultsBox.innerHTML = `<div class="search-item">Search error. Dubara try karo.</div>`;
+            }
+        }
+
+        document.getElementById("searchBtn").addEventListener("click", searchLocation);
+        document.getElementById("searchInput").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") searchLocation();
+        });
 
         async function drawRoadRoute(orderedStops) {
             if (routeLine) map.removeLayer(routeLine);
@@ -146,7 +273,6 @@
                 console.warn("OSRM fallback to straight line:", err);
             }
 
-            // Fallback agar OSRM down ho
             const coords = orderedStops.map(s => [s.lat, s.lon]);
             routeLine = L.polyline(coords, { color: "#22c55e", weight: 4, dashArray: "6,6" }).addTo(map);
             map.fitBounds(routeLine.getBounds(), { padding: [30, 30] });
@@ -176,9 +302,10 @@
         }
 
         map.on("click", (e) => {
-            const name = `Stop ${stops.length + 1}`;
-            stops.push({ name, lat: e.latlng.lat, lon: e.latlng.lng });
-            renderStops();
+            const name = prompt("Is stop ka naam likho:", `Stop ${stops.length + 1}`);
+            if (!name || !name.trim()) return;
+            stops.push({ name: name.trim(), lat: e.latlng.lat, lon: e.latlng.lng });
+            renderStops(false);
         });
 
         document.getElementById("optimizeBtn").addEventListener("click", async () => {
@@ -219,8 +346,8 @@
         document.getElementById("clearBtn").addEventListener("click", () => {
             stops = [];
             if (routeLine) map.removeLayer(routeLine);
-            renderStops();
-            document.getElementById("result").textContent = "Cleared. Map par click karke stops add karo.";
+            renderStops(false);
+            document.getElementById("result").textContent = "Cleared. Upar se location search karke add karo.";
         });
 
         renderStops();
