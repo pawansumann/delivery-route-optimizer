@@ -6,7 +6,7 @@
     <title>Delivery Route Optimizer (TSP + OSRM)</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, Arial, sans-serif; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
         body { display: flex; height: 100vh; background: #0f172a; color: #f8fafc; }
         #sidebar {
             width: 370px; padding: 18px; background: #1e293b;
@@ -14,34 +14,39 @@
             border-right: 1px solid #334155;
         }
         h2 { font-size: 19px; color: #38bdf8; }
-        h3 { font-size: 13px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.5px; }
+        h3 { font-size: 12px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.6px; }
         p.hint { font-size: 12px; color: #94a3b8; line-height: 1.4; }
         
         /* Search Box Styles */
-        .search-box { display: flex; gap: 6px; position: relative; }
+        .search-wrapper { position: relative; }
+        .search-box { display: flex; gap: 6px; }
         .search-box input {
-            flex: 1; padding: 9px 10px; border-radius: 6px; border: 1px solid #475569;
+            flex: 1; padding: 9px 11px; border-radius: 6px; border: 1px solid #475569;
             background: #0f172a; color: #f8fafc; font-size: 13px; outline: none;
         }
         .search-box input:focus { border-color: #38bdf8; }
         #searchBtn {
             background: #38bdf8; color: #082f49; border: none; border-radius: 6px;
-            padding: 0 12px; font-weight: bold; font-size: 13px; cursor: pointer;
+            padding: 0 12px; font-weight: 600; font-size: 13px; cursor: pointer;
         }
+        #searchBtn:hover { background: #0ea5e9; }
         #searchResults {
             background: #0f172a; border: 1px solid #475569; border-radius: 6px;
-            max-height: 150px; overflow-y: auto; display: none;
+            max-height: 180px; overflow-y: auto; display: none; margin-top: 4px;
+            position: absolute; width: 100%; z-index: 1000;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
         }
         .search-item {
-            padding: 8px 10px; font-size: 12px; cursor: pointer;
+            padding: 9px 11px; font-size: 12.5px; cursor: pointer;
             border-bottom: 1px solid #1e293b; color: #e2e8f0;
         }
+        .search-item small { display: block; color: #94a3b8; font-size: 11px; margin-top: 2px; }
         .search-item:hover { background: #334155; }
 
         .btn-row { display: flex; gap: 8px; }
         button.action-btn {
             flex: 1; padding: 10px 12px; border: none; border-radius: 6px; cursor: pointer;
-            font-weight: bold; font-size: 13px;
+            font-weight: 600; font-size: 13px;
         }
         #optimizeBtn { background: #22c55e; color: #052e16; }
         #optimizeBtn:hover { background: #16a34a; }
@@ -54,7 +59,7 @@
         }
         .badge {
             display: inline-block; background: #166534; color: #bbf7d0;
-            padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold;
+            padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 600;
         }
 
         ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
@@ -82,7 +87,7 @@
             background: #2563eb; color: white; border: 2px solid white;
             border-radius: 50%; width: 26px; height: 26px;
             display: flex; align-items: center; justify-content: center;
-            font-weight: bold; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+            font-weight: 700; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
         }
         .num-pin.start { background: #16a34a; }
         #map { flex: 1; height: 100%; }
@@ -92,12 +97,12 @@
     <div id="sidebar">
         <div>
             <h2>Delivery Route Optimizer</h2>
-            <p class="hint">Naam search karke location add karo (ya map par click karo), stops edit/delete karo aur real roads par optimize karo.</p>
+            <p class="hint">Search locations to add stops (or click on the map). Edit or remove stops and calculate the optimal road route using OSRM.</p>
         </div>
 
-        <div>
+        <div class="search-wrapper">
             <div class="search-box">
-                <input type="text" id="searchInput" placeholder="Search place (e.g. MI Road Jaipur)..." />
+                <input type="text" id="searchInput" placeholder="Search place (e.g. Amer Fort, Jaipur)..." autocomplete="off" />
                 <button id="searchBtn">Find</button>
             </div>
             <div id="searchResults"></div>
@@ -132,6 +137,7 @@
 
         let markers = [];
         let routeLine = null;
+        let searchTimeout = null;
         let stops = [
             { name: "Warehouse (Malviya Nagar)", lat: 26.8549, lon: 75.8243 },
             { name: "Vaishali Nagar", lat: 26.9124, lon: 75.7438 },
@@ -181,7 +187,7 @@
                 editBtn.className = "icon-btn";
                 editBtn.textContent = "Edit";
                 editBtn.onclick = () => {
-                    const updated = prompt("Stop ka naya naam likho:", stop.name);
+                    const updated = prompt("Enter new stop name:", stop.name);
                     if (updated && updated.trim()) {
                         stops[index].name = updated.trim();
                         renderStops(ordered);
@@ -205,35 +211,45 @@
             });
         }
 
-        // Location Search via OpenStreetMap Nominatim API
+        // Live Autocomplete Search using Photon API (Google Maps-style fuzzy matching)
         async function searchLocation() {
             const query = document.getElementById("searchInput").value.trim();
             const resultsBox = document.getElementById("searchResults");
-            if (!query) return;
+
+            if (query.length < 2) {
+                resultsBox.style.display = "none";
+                return;
+            }
 
             resultsBox.style.display = "block";
             resultsBox.innerHTML = `<div class="search-item">Searching...</div>`;
 
             try {
-                const url = `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`;
+                const center = map.getCenter();
+                const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5&lat=${center.lat}&lon=${center.lng}`;
                 const res = await fetch(url);
                 const data = await res.json();
 
-                if (!data.length) {
-                    resultsBox.innerHTML = `<div class="search-item">Koi location nahi mili.</div>`;
+                if (!data.features || !data.features.length) {
+                    resultsBox.innerHTML = `<div class="search-item">No locations found. Try a nearby landmark.</div>`;
                     return;
                 }
 
                 resultsBox.innerHTML = "";
-                data.forEach(place => {
+                data.features.forEach(feature => {
+                    const props = feature.properties;
+                    const coords = feature.geometry.coordinates; // [lon, lat]
+                    const mainName = props.name || props.street || props.city || "Unnamed Location";
+                    const subParts = [props.district, props.city, props.state, props.country].filter(Boolean);
+                    const subtitle = subParts.join(", ");
+
                     const item = document.createElement("div");
                     item.className = "search-item";
-                    const shortName = place.display_name.split(",").slice(0, 2).join(",");
-                    item.textContent = place.display_name;
+                    item.innerHTML = `<b>${mainName}</b>${subtitle ? `<small>${subtitle}</small>` : ""}`;
                     item.onclick = () => {
-                        const lat = parseFloat(place.lat);
-                        const lon = parseFloat(place.lon);
-                        stops.push({ name: shortName, lat, lon });
+                        const lat = coords[1];
+                        const lon = coords[0];
+                        stops.push({ name: mainName, lat, lon });
                         renderStops(false);
                         map.setView([lat, lon], 14);
                         resultsBox.style.display = "none";
@@ -242,13 +258,28 @@
                     resultsBox.appendChild(item);
                 });
             } catch (err) {
-                resultsBox.innerHTML = `<div class="search-item">Search error. Dubara try karo.</div>`;
+                resultsBox.innerHTML = `<div class="search-item">Search error. Please try again.</div>`;
             }
         }
 
+        const searchInput = document.getElementById("searchInput");
+        searchInput.addEventListener("input", () => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(searchLocation, 350);
+        });
+        searchInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+                clearTimeout(searchTimeout);
+                searchLocation();
+            }
+        });
         document.getElementById("searchBtn").addEventListener("click", searchLocation);
-        document.getElementById("searchInput").addEventListener("keydown", (e) => {
-            if (e.key === "Enter") searchLocation();
+
+        // Close dropdown when clicking outside
+        document.addEventListener("click", (e) => {
+            if (!e.target.closest(".search-wrapper")) {
+                document.getElementById("searchResults").style.display = "none";
+            }
         });
 
         async function drawRoadRoute(orderedStops) {
@@ -295,14 +326,14 @@
                     const road = await drawRoadRoute(stops);
                     document.getElementById("result").innerHTML =
                         `<b>Loaded Route #${r.id}</b><br>` +
-                        (road ? `Road: <b>${road.roadKm} km</b> (~${road.durationMin} min)` : `Straight-line: <b>${r.total_distance_km} km</b>`);
+                        (road ? `Road Distance: <b>${road.roadKm} km</b> (~${road.durationMin} min)` : `Straight-line: <b>${r.total_distance_km} km</b>`);
                 };
                 historyList.appendChild(li);
             });
         }
 
         map.on("click", (e) => {
-            const name = prompt("Is stop ka naam likho:", `Stop ${stops.length + 1}`);
+            const name = prompt("Enter stop name:", `Stop ${stops.length + 1}`);
             if (!name || !name.trim()) return;
             stops.push({ name: name.trim(), lat: e.latlng.lat, lon: e.latlng.lng });
             renderStops(false);
@@ -310,11 +341,11 @@
 
         document.getElementById("optimizeBtn").addEventListener("click", async () => {
             if (stops.length < 2) {
-                document.getElementById("result").textContent = "Kam se kam 2 stops add karo!";
+                document.getElementById("result").textContent = "Please add at least 2 stops to optimize.";
                 return;
             }
 
-            document.getElementById("result").textContent = "Optimizing & fetching real roads...";
+            document.getElementById("result").textContent = "Optimizing route and fetching road data...";
 
             const res = await fetch("/api/optimize", {
                 method: "POST",
@@ -324,7 +355,7 @@
 
             const data = await res.json();
             if (!res.ok) {
-                document.getElementById("result").textContent = "Error: " + (data.detail || "Something went wrong");
+                document.getElementById("result").textContent = "Error: " + (data.detail || "Something went wrong.");
                 return;
             }
 
@@ -347,7 +378,7 @@
             stops = [];
             if (routeLine) map.removeLayer(routeLine);
             renderStops(false);
-            document.getElementById("result").textContent = "Cleared. Upar se location search karke add karo.";
+            document.getElementById("result").textContent = "Cleared. Search for a location above to add stops.";
         });
 
         renderStops();
