@@ -32,7 +32,7 @@
         #searchBtn:hover { background: #0ea5e9; }
         #searchResults {
             background: #0f172a; border: 1px solid #475569; border-radius: 6px;
-            max-height: 180px; overflow-y: auto; display: none; margin-top: 4px;
+            max-height: 210px; overflow-y: auto; display: none; margin-top: 4px;
             position: absolute; width: 100%; z-index: 1000;
             box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
         }
@@ -41,6 +41,7 @@
             border-bottom: 1px solid #1e293b; color: #e2e8f0;
         }
         .search-item small { display: block; color: #94a3b8; font-size: 11px; margin-top: 2px; }
+        .search-item small.warn { color: #f87171; font-weight: 600; }
         .search-item:hover { background: #334155; }
 
         .btn-row { display: flex; gap: 8px; }
@@ -90,6 +91,7 @@
             font-weight: 700; font-size: 12px; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
         }
         .num-pin.start { background: #16a34a; }
+        .num-pin.outside { background: #dc2626; }
         #map { flex: 1; height: 100%; }
     </style>
 </head>
@@ -97,7 +99,7 @@
     <div id="sidebar">
         <div>
             <h2>Delivery Route Optimizer</h2>
-            <p class="hint">Search locations to add stops (or click on the map). Edit or remove stops and calculate the optimal road route using OSRM.</p>
+            <p class="hint">Search locations or click anywhere on the map to add stops, then calculate the optimal road route using OSRM.</p>
         </div>
 
         <div class="search-wrapper">
@@ -135,6 +137,23 @@
             attribution: "&copy; OpenStreetMap contributors"
         }).addTo(map);
 
+        // Serviceable area bounding box (currently configured for Jaipur region)
+        const SERVICE_BOUNDS = {
+            minLat: 26.70,
+            maxLat: 27.05,
+            minLon: 75.60,
+            maxLon: 76.00
+        };
+
+        function isServiceable(lat, lon) {
+            return (
+                lat >= SERVICE_BOUNDS.minLat &&
+                lat <= SERVICE_BOUNDS.maxLat &&
+                lon >= SERVICE_BOUNDS.minLon &&
+                lon <= SERVICE_BOUNDS.maxLon
+            );
+        }
+
         let markers = [];
         let routeLine = null;
         let searchTimeout = null;
@@ -145,10 +164,18 @@
             { name: "Mansarovar", lat: 26.8682, lon: 75.7634 }
         ];
 
-        function createNumberIcon(num, isStart) {
+        function clearRouteLine() {
+            if (routeLine) {
+                map.removeLayer(routeLine);
+                routeLine = null;
+            }
+        }
+
+        function createNumberIcon(num, isStart, inside) {
+            const extraClass = !inside ? "outside" : (isStart ? "start" : "");
             return L.divIcon({
                 className: "",
-                html: `<div class="num-pin ${isStart ? 'start' : ''}">${num}</div>`,
+                html: `<div class="num-pin ${extraClass}">${num}</div>`,
                 iconSize: [26, 26],
                 iconAnchor: [13, 13]
             });
@@ -164,21 +191,34 @@
 
             stops.forEach((stop, index) => {
                 const isStart = index === 0;
+                const inside = isServiceable(stop.lat, stop.lon);
+
                 const marker = L.marker([stop.lat, stop.lon], {
-                    icon: createNumberIcon(index + 1, isStart)
+                    icon: createNumberIcon(index + 1, isStart, inside)
                 })
                     .addTo(map)
-                    .bindPopup(`<b>${index + 1}. ${stop.name}</b>`);
+                    .bindPopup(
+                        `<b>${index + 1}. ${stop.name}</b>` +
+                        (!inside ? `<br><small style="color:#dc2626;">We are not available in this area yet.</small>` : "")
+                    );
                 markers.push(marker);
 
                 const li = document.createElement("li");
                 li.className = "stop-item";
-                if (ordered && isStart) li.style.borderLeftColor = "#22c55e";
+                if (!inside) {
+                    li.style.borderLeftColor = "#ef4444";
+                } else if (ordered && isStart) {
+                    li.style.borderLeftColor = "#22c55e";
+                }
 
                 const nameSpan = document.createElement("span");
                 nameSpan.className = "stop-name";
                 nameSpan.title = stop.name;
-                nameSpan.textContent = `${index + 1}. ${stop.name}`;
+                if (!inside) {
+                    nameSpan.innerHTML = `${index + 1}. ${stop.name} <small style="color:#f87171;">(Not available yet)</small>`;
+                } else {
+                    nameSpan.textContent = `${index + 1}. ${stop.name}`;
+                }
 
                 const actions = document.createElement("div");
                 actions.className = "stop-actions";
@@ -198,14 +238,11 @@
                 delBtn.className = "icon-btn del";
                 delBtn.textContent = "✕";
                 delBtn.onclick = () => {
-    stops.splice(index, 1);
-    if (routeLine) {
-        map.removeLayer(routeLine);
-        routeLine = null;
-    }
-    document.getElementById("result").textContent = "Stops changed. Click 'Optimize Route' to recalculate.";
-    renderStops(false);
-};
+                    stops.splice(index, 1);
+                    clearRouteLine();
+                    document.getElementById("result").textContent = "Stops changed. Click 'Optimize Route' to recalculate.";
+                    renderStops(false);
+                };
 
                 actions.appendChild(editBtn);
                 actions.appendChild(delBtn);
@@ -215,7 +252,7 @@
             });
         }
 
-        // Live Autocomplete Search using Photon API (Google Maps-style fuzzy matching)
+        // Live Autocomplete Search using Photon API
         async function searchLocation() {
             const query = document.getElementById("searchInput").value.trim();
             const resultsBox = document.getElementById("searchResults");
@@ -242,20 +279,27 @@
                 resultsBox.innerHTML = "";
                 data.features.forEach(feature => {
                     const props = feature.properties;
-                    const coords = feature.geometry.coordinates; // [lon, lat]
+                    const [lon, lat] = feature.geometry.coordinates;
                     const mainName = props.name || props.street || props.city || "Unnamed Location";
                     const subParts = [props.district, props.city, props.state, props.country].filter(Boolean);
                     const subtitle = subParts.join(", ");
+                    const inside = isServiceable(lat, lon);
 
                     const item = document.createElement("div");
                     item.className = "search-item";
-                    item.innerHTML = `<b>${mainName}</b>${subtitle ? `<small>${subtitle}</small>` : ""}`;
+                    item.innerHTML =
+                        `<b>${mainName}</b>` +
+                        (subtitle ? `<small>${subtitle}</small>` : "") +
+                        (!inside ? `<small class="warn">Not available in this area yet</small>` : "");
+
                     item.onclick = () => {
-                        const lat = coords[1];
-                        const lon = coords[0];
                         stops.push({ name: mainName, lat, lon });
+                        clearRouteLine();
+                        document.getElementById("result").textContent = inside
+                            ? "Stop added. Click 'Optimize Route' to recalculate."
+                            : "Added out-of-area stop. Service is not available at this location yet.";
                         renderStops(false);
-                        map.setView([lat, lon], 14);
+                        map.setView([lat, lon], inside ? 14 : 10);
                         resultsBox.style.display = "none";
                         document.getElementById("searchInput").value = "";
                     };
@@ -279,15 +323,67 @@
         });
         document.getElementById("searchBtn").addEventListener("click", searchLocation);
 
-        // Close dropdown when clicking outside
         document.addEventListener("click", (e) => {
             if (!e.target.closest(".search-wrapper")) {
                 document.getElementById("searchResults").style.display = "none";
             }
         });
 
+        // Google Maps-style Leaflet Popup on Map Click with Reverse Geocoding
+        map.on("click", async (e) => {
+            const { lat, lng } = e.latlng;
+            const popup = L.popup()
+                .setLatLng(e.latlng)
+                .setContent(`<div style="color:#0f172a; font-size:12px; min-width:160px;">Finding location...</div>`)
+                .openOn(map);
+
+            let placeName = "Pinned Location";
+            let subtitle = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+            try {
+                const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`);
+                const data = await res.json();
+                if (data.features && data.features.length > 0) {
+                    const p = data.features[0].properties;
+                    placeName = p.name || p.street || p.district || p.city || placeName;
+                    const subParts = [p.district, p.city, p.state].filter(Boolean);
+                    if (subParts.length) subtitle = subParts.join(", ");
+                }
+            } catch (err) {
+                console.warn("Reverse geocode failed:", err);
+            }
+
+            const safeName = placeName.replace(/'/g, "\\'");
+            const outsideNote = !isServiceable(lat, lng)
+                ? `<small style="color:#dc2626; font-weight:600; display:block; margin-bottom:6px;">We are not available in this area yet.</small>`
+                : "";
+
+            popup.setContent(`
+                <div style="color:#0f172a; font-family:system-ui,sans-serif; min-width:190px;">
+                    <b style="font-size:13px; display:block;">${placeName}</b>
+                    <small style="color:#475569; display:block; margin:2px 0 6px;">${subtitle}</small>
+                    ${outsideNote}
+                    <button onclick="addStopFromPopup('${safeName}', ${lat}, ${lng})"
+                        style="width:100%; background:#2563eb; color:#fff; border:none; border-radius:4px; padding:6px 8px; font-size:12px; font-weight:600; cursor:pointer;">
+                        + Add as Stop
+                    </button>
+                </div>
+            `);
+        });
+
+        window.addStopFromPopup = (name, lat, lon) => {
+            stops.push({ name, lat, lon });
+            clearRouteLine();
+            const inside = isServiceable(lat, lon);
+            document.getElementById("result").textContent = inside
+                ? "Stops changed. Click 'Optimize Route' to recalculate."
+                : "Added out-of-area stop. Service is not available at this location yet.";
+            renderStops(false);
+            map.closePopup();
+        };
+
         async function drawRoadRoute(orderedStops) {
-            if (routeLine) map.removeLayer(routeLine);
+            clearRouteLine();
             const coordStr = orderedStops.map(s => `${s.lon},${s.lat}`).join(";");
             const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${coordStr}?overview=full&geometries=geojson`;
 
@@ -336,53 +432,6 @@
             });
         }
 
-        map.on("click", async (e) => {
-    const { lat, lng } = e.latlng;
-    const popup = L.popup()
-        .setLatLng(e.latlng)
-        .setContent(`<div style="color:#0f172a; font-size:12px; min-width:160px;">Finding location...</div>`)
-        .openOn(map);
-
-    let placeName = `Pinned Location`;
-    let subtitle = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-
-    try {
-        const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`);
-        const data = await res.json();
-        if (data.features && data.features.length > 0) {
-            const p = data.features[0].properties;
-            placeName = p.name || p.street || p.district || p.city || placeName;
-            const subParts = [p.district, p.city, p.state].filter(Boolean);
-            if (subParts.length) subtitle = subParts.join(", ");
-        }
-    } catch (err) {
-        console.warn("Reverse geocode failed:", err);
-    }
-
-    const safeName = placeName.replace(/'/g, "\\'");
-    popup.setContent(`
-        <div style="color:#0f172a; font-family:system-ui,sans-serif; min-width:180px;">
-            <b style="font-size:13px; display:block;">${placeName}</b>
-            <small style="color:#475569; display:block; margin:2px 0 8px;">${subtitle}</small>
-            <button onclick="addStopFromPopup('${safeName}', ${lat}, ${lng})"
-                style="width:100%; background:#2563eb; color:#fff; border:none; border-radius:4px; padding:6px 8px; font-size:12px; font-weight:600; cursor:pointer;">
-                + Add as Stop
-            </button>
-        </div>
-    `);
-});
-
-window.addStopFromPopup = (name, lat, lon) => {
-    stops.push({ name, lat, lon });
-    if (routeLine) {
-        map.removeLayer(routeLine);
-        routeLine = null;
-    }
-    document.getElementById("result").textContent = "Stops changed. Click 'Optimize Route' to recalculate.";
-    renderStops(false);
-    map.closePopup();
-};
-
         document.getElementById("optimizeBtn").addEventListener("click", async () => {
             if (stops.length < 2) {
                 document.getElementById("result").textContent = "Please add at least 2 stops to optimize.";
@@ -399,7 +448,7 @@ window.addStopFromPopup = (name, lat, lon) => {
 
             const data = await res.json();
             if (!res.ok) {
-                document.getElementById("result").textContent = "Error: " + (data.detail || "Something went wrong.");
+                document.getElementById("result").innerHTML = `<span style="color:#f87171;">${data.detail || "Something went wrong."}</span>`;
                 return;
             }
 
@@ -420,7 +469,7 @@ window.addStopFromPopup = (name, lat, lon) => {
 
         document.getElementById("clearBtn").addEventListener("click", () => {
             stops = [];
-            if (routeLine) map.removeLayer(routeLine);
+            clearRouteLine();
             renderStops(false);
             document.getElementById("result").textContent = "Cleared. Search for a location above to add stops.";
         });

@@ -8,7 +8,7 @@ from database import init_db, save_route, get_recent_routes
 
 app = FastAPI(title="Delivery Route Optimizer API")
 
-# App start hote hi database aur table create kar do
+# Initialize database and tables on app startup
 init_db()
 
 
@@ -22,17 +22,32 @@ class RouteRequest(BaseModel):
     locations: List[Location]
 
 
+def is_serviceable(lat: float, lon: float) -> bool:
+    """Check if the coordinates fall within the configured service area."""
+    return (26.70 <= lat <= 27.05) and (75.60 <= lon <= 76.00)
+
+
 @app.get("/")
 def serve_home():
-    """Interactive map frontend (index.html) serve karta hai."""
+    """Serve the interactive map frontend (index.html)."""
     return FileResponse("index.html")
 
 
 @app.post("/api/optimize")
 def optimize(request: RouteRequest):
-    """Locations list lega, shortest route nikalega aur SQLite mein save karega."""
+    """Validate stops, compute the optimized route, and save it to SQLite."""
     if len(request.locations) < 2:
-        raise HTTPException(status_code=400, detail="Kam se kam 2 locations bhejo.")
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide at least 2 locations to optimize."
+        )
+
+    for loc in request.locations:
+        if not is_serviceable(loc.lat, loc.lon):
+            raise HTTPException(
+                status_code=400,
+                detail=f"We are not available at '{loc.name}' yet. Please select a serviceable location."
+            )
 
     stops = [loc.model_dump() for loc in request.locations]
     result = optimize_route(stops)
@@ -50,5 +65,5 @@ def optimize(request: RouteRequest):
 
 @app.get("/api/routes")
 def list_routes():
-    """Database mein saved latest routes return karta hai."""
+    """Return the most recently saved routes from the database."""
     return {"routes": get_recent_routes()}
