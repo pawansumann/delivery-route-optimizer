@@ -154,9 +154,13 @@
             );
         }
 
+        const DEFAULT_PLACEHOLDER = "Search place (e.g. Amer Fort, Jaipur)...";
+        const searchInput = document.getElementById("searchInput");
+
         let markers = [];
         let routeLine = null;
         let searchTimeout = null;
+        let editingIndex = null;
         let stops = [
             { name: "Warehouse (Malviya Nagar)", lat: 26.8549, lon: 75.8243 },
             { name: "Vaishali Nagar", lat: 26.9124, lon: 75.7438 },
@@ -169,6 +173,11 @@
                 map.removeLayer(routeLine);
                 routeLine = null;
             }
+        }
+
+        function resetEditMode() {
+            editingIndex = null;
+            searchInput.placeholder = DEFAULT_PLACEHOLDER;
         }
 
         function createNumberIcon(num, isStart, inside) {
@@ -227,35 +236,19 @@
                 editBtn.className = "icon-btn";
                 editBtn.textContent = "Edit";
                 editBtn.onclick = () => {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = stop.name;
-    input.style.cssText = "flex:1; background:#1e293b; color:#f8fafc; border:1px solid #38bdf8; border-radius:4px; padding:2px 6px; font-size:12.5px; outline:none; min-width:0;";
-
-    li.replaceChild(input, nameSpan);
-    input.focus();
-    input.select();
-
-    const saveEdit = () => {
-        const updated = input.value.trim();
-        if (updated) {
-            stops[index].name = updated;
-        }
-        renderStops(ordered);
-    };
-
-    input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") saveEdit();
-        if (e.key === "Escape") renderStops(ordered);
-    });
-    input.addEventListener("blur", saveEdit);
-};
+                    editingIndex = index;
+                    searchInput.value = "";
+                    searchInput.placeholder = `Replace "${stop.name}" with...`;
+                    searchInput.focus();
+                    document.getElementById("result").textContent = `Editing Stop #${index + 1}. Search and select a new location above.`;
+                };
 
                 const delBtn = document.createElement("button");
                 delBtn.className = "icon-btn del";
                 delBtn.textContent = "✕";
                 delBtn.onclick = () => {
                     stops.splice(index, 1);
+                    resetEditMode();
                     clearRouteLine();
                     document.getElementById("result").textContent = "Stops changed. Click 'Optimize Route' to recalculate.";
                     renderStops(false);
@@ -271,7 +264,7 @@
 
         // Live Autocomplete Search using Photon API
         async function searchLocation() {
-            const query = document.getElementById("searchInput").value.trim();
+            const query = searchInput.value.trim();
             const resultsBox = document.getElementById("searchResults");
 
             if (query.length < 2) {
@@ -310,15 +303,25 @@
                         (!inside ? `<small class="warn">Not available in this area yet</small>` : "");
 
                     item.onclick = () => {
-                        stops.push({ name: mainName, lat, lon });
+                        if (editingIndex !== null) {
+                            const updatedNum = editingIndex + 1;
+                            stops[editingIndex] = { name: mainName, lat, lon };
+                            resetEditMode();
+                            document.getElementById("result").textContent = inside
+                                ? `Updated Stop #${updatedNum} to ${mainName}. Click 'Optimize Route' to recalculate.`
+                                : `Updated Stop #${updatedNum} to out-of-area stop. Service is not available here yet.`;
+                        } else {
+                            stops.push({ name: mainName, lat, lon });
+                            document.getElementById("result").textContent = inside
+                                ? "Stop added. Click 'Optimize Route' to recalculate."
+                                : "Added out-of-area stop. Service is not available at this location yet.";
+                        }
+
                         clearRouteLine();
-                        document.getElementById("result").textContent = inside
-                            ? "Stop added. Click 'Optimize Route' to recalculate."
-                            : "Added out-of-area stop. Service is not available at this location yet.";
                         renderStops(false);
                         map.setView([lat, lon], inside ? 14 : 10);
                         resultsBox.style.display = "none";
-                        document.getElementById("searchInput").value = "";
+                        searchInput.value = "";
                     };
                     resultsBox.appendChild(item);
                 });
@@ -327,7 +330,6 @@
             }
         }
 
-        const searchInput = document.getElementById("searchInput");
         searchInput.addEventListener("input", () => {
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(searchLocation, 350);
@@ -336,6 +338,10 @@
             if (e.key === "Enter") {
                 clearTimeout(searchTimeout);
                 searchLocation();
+            }
+            if (e.key === "Escape") {
+                resetEditMode();
+                document.getElementById("searchResults").style.display = "none";
             }
         });
         document.getElementById("searchBtn").addEventListener("click", searchLocation);
@@ -346,7 +352,7 @@
             }
         });
 
-        // Google Maps-style Leaflet Popup on Map Click with Reverse Geocoding
+        // Leaflet Popup on Map Click with Reverse Geocoding
         map.on("click", async (e) => {
             const { lat, lng } = e.latlng;
             const popup = L.popup()
@@ -390,6 +396,7 @@
 
         window.addStopFromPopup = (name, lat, lon) => {
             stops.push({ name, lat, lon });
+            resetEditMode();
             clearRouteLine();
             const inside = isServiceable(lat, lon);
             document.getElementById("result").textContent = inside
@@ -439,6 +446,7 @@
                 li.textContent = `Route #${r.id} — ${r.optimized_order.length} stops (${r.total_distance_km} km)`;
                 li.onclick = async () => {
                     stops = r.optimized_order;
+                    resetEditMode();
                     renderStops(true);
                     const road = await drawRoadRoute(stops);
                     document.getElementById("result").innerHTML =
@@ -470,6 +478,7 @@
             }
 
             stops = data.optimized_order;
+            resetEditMode();
             renderStops(true);
             const road = await drawRoadRoute(stops);
 
@@ -486,6 +495,7 @@
 
         document.getElementById("clearBtn").addEventListener("click", () => {
             stops = [];
+            resetEditMode();
             clearRouteLine();
             renderStops(false);
             document.getElementById("result").textContent = "Cleared. Search for a location above to add stops.";
