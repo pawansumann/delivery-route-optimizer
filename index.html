@@ -227,12 +227,29 @@
                 editBtn.className = "icon-btn";
                 editBtn.textContent = "Edit";
                 editBtn.onclick = () => {
-                    const updated = prompt("Enter new stop name:", stop.name);
-                    if (updated && updated.trim()) {
-                        stops[index].name = updated.trim();
-                        renderStops(ordered);
-                    }
-                };
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = stop.name;
+    input.style.cssText = "flex:1; background:#1e293b; color:#f8fafc; border:1px solid #38bdf8; border-radius:4px; padding:2px 6px; font-size:12.5px; outline:none; min-width:0;";
+
+    li.replaceChild(input, nameSpan);
+    input.focus();
+    input.select();
+
+    const saveEdit = () => {
+        const updated = input.value.trim();
+        if (updated) {
+            stops[index].name = updated;
+        }
+        renderStops(ordered);
+    };
+
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") saveEdit();
+        if (e.key === "Escape") renderStops(ordered);
+    });
+    input.addEventListener("blur", saveEdit);
+};
 
                 const delBtn = document.createElement("button");
                 delBtn.className = "icon-btn del";
