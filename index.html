@@ -22,7 +22,7 @@
         .search-box { display: flex; gap: 6px; }
         .search-box input {
             flex: 1; padding: 9px 11px; border-radius: 6px; border: 1px solid #475569;
-            background: #0f172a; color: #f8fafc; font-size: 13px; outline: none;
+            background: #0f172a; color: #f8fafc; font-size: 13px; outline: none; min-width: 0;
         }
         .search-box input:focus { border-color: #38bdf8; }
         #searchBtn {
@@ -30,6 +30,11 @@
             padding: 0 12px; font-weight: 600; font-size: 13px; cursor: pointer;
         }
         #searchBtn:hover { background: #0ea5e9; }
+        #cancelEditBtn {
+            display: none; background: #ef4444; color: #fff; border: none;
+            border-radius: 6px; padding: 0 10px; font-weight: 700; font-size: 13px; cursor: pointer;
+        }
+        #cancelEditBtn:hover { background: #dc2626; }
         #searchResults {
             background: #0f172a; border: 1px solid #475569; border-radius: 6px;
             max-height: 210px; overflow-y: auto; display: none; margin-top: 4px;
@@ -105,6 +110,7 @@
         <div class="search-wrapper">
             <div class="search-box">
                 <input type="text" id="searchInput" placeholder="Search place (e.g. Amer Fort, Jaipur)..." autocomplete="off" />
+                <button id="cancelEditBtn" title="Cancel edit">✕</button>
                 <button id="searchBtn">Find</button>
             </div>
             <div id="searchResults"></div>
@@ -156,6 +162,7 @@
 
         const DEFAULT_PLACEHOLDER = "Search place (e.g. Amer Fort, Jaipur)...";
         const searchInput = document.getElementById("searchInput");
+        const cancelEditBtn = document.getElementById("cancelEditBtn");
 
         let markers = [];
         let routeLine = null;
@@ -178,7 +185,15 @@
         function resetEditMode() {
             editingIndex = null;
             searchInput.placeholder = DEFAULT_PLACEHOLDER;
+            searchInput.value = "";
+            cancelEditBtn.style.display = "none";
         }
+
+        cancelEditBtn.addEventListener("click", () => {
+            resetEditMode();
+            document.getElementById("searchResults").style.display = "none";
+            document.getElementById("result").textContent = "Edit cancelled. Status: Ready";
+        });
 
         function createNumberIcon(num, isStart, inside) {
             const extraClass = !inside ? "outside" : (isStart ? "start" : "");
@@ -238,9 +253,10 @@
                 editBtn.onclick = () => {
                     editingIndex = index;
                     searchInput.value = "";
-                    searchInput.placeholder = `Replace "${stop.name}" with...`;
+                    searchInput.placeholder = `Edit "${stop.name}"...`;
+                    cancelEditBtn.style.display = "inline-block";
                     searchInput.focus();
-                    document.getElementById("result").textContent = `Editing Stop #${index + 1}. Search and select a new location above.`;
+                    document.getElementById("result").textContent = `Editing Stop #${index + 1}. Search above or click ✕ to cancel.`;
                 };
 
                 const delBtn = document.createElement("button");
