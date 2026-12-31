@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List
 
 from optimizer import optimize_route
@@ -13,13 +13,13 @@ init_db()
 
 
 class Location(BaseModel):
-    name: str
+    name: str = Field(..., min_length=1, max_length=120)
     lat: float
     lon: float
 
 
 class RouteRequest(BaseModel):
-    locations: List[Location]
+    locations: List[Location] = Field(..., max_length=20)
 
 
 def is_serviceable(lat: float, lon: float) -> bool:

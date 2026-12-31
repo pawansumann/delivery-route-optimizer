@@ -4,27 +4,27 @@ from typing import List, Dict, Tuple
 
 def calculate_distance(coord1: Tuple[float, float], coord2: Tuple[float, float]) -> float:
     """
-    Haversine formula se do GPS coordinates (lat, lon) ke beech
-    straight-line distance kilometers (km) mein nikalta hai.
+    Calculates the straight-line distance in kilometers (km) between two
+    GPS coordinates (lat, lon) using the Haversine formula.
     """
     lat1, lon1 = coord1
     lat2, lon2 = coord2
-    
-    R = 6371.0  # Earth ka radius in kilometers
+
+    R = 6371.0  # Earth's radius in kilometers
 
     dlat = math.radians(lat2 - lat1)
     dlon = math.radians(lon2 - lon1)
-    
+
     a = (math.sin(dlat / 2) ** 2 +
          math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) *
          math.sin(dlon / 2) ** 2)
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    
+
     return round(R * c, 2)
 
 
 def calculate_total_distance(locations: List[Dict]) -> float:
-    """Diye gaye order ke hisaab se total route distance calculate karta hai."""
+    """Calculates the total route distance for a given sequence of stops."""
     total = 0.0
     for i in range(len(locations) - 1):
         total += calculate_distance(
@@ -36,8 +36,9 @@ def calculate_total_distance(locations: List[Dict]) -> float:
 
 def optimize_route(locations: List[Dict]) -> Dict:
     """
-    Nearest Neighbor heuristic use karke shortest possible delivery route nikalta hai.
-    Time Complexity: O(N^2), jahan N = number of stops.
+    Computes a shorter delivery route using the Nearest Neighbor heuristic.
+    Falls back to the original input order if the heuristic produces a longer route.
+    Time Complexity: O(N^2), where N is the number of stops.
     """
     if len(locations) < 2:
         return {
@@ -74,7 +75,13 @@ def optimize_route(locations: List[Dict]) -> Dict:
         current = nearest_stop
 
     total_distance = round(total_distance, 2)
-    saved_km = round(max(0.0, original_distance - total_distance), 2)
+
+    # Fallback: return the original order if Nearest Neighbor yields a longer route
+    if total_distance > original_distance:
+        route = locations
+        total_distance = original_distance
+
+    saved_km = round(original_distance - total_distance, 2)
     saved_percent = round((saved_km / original_distance) * 100, 1) if original_distance > 0 else 0.0
 
     return {

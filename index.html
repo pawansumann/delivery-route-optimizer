@@ -138,6 +138,16 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
+        // Escape untrusted text before inserting into HTML strings (prevents XSS)
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
         const map = L.map("map").setView([26.895, 75.79], 12);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
             attribution: "&copy; OpenStreetMap contributors"
@@ -216,13 +226,14 @@
             stops.forEach((stop, index) => {
                 const isStart = index === 0;
                 const inside = isServiceable(stop.lat, stop.lon);
+                const safeStopName = escapeHtml(stop.name);
 
                 const marker = L.marker([stop.lat, stop.lon], {
                     icon: createNumberIcon(index + 1, isStart, inside)
                 })
                     .addTo(map)
                     .bindPopup(
-                        `<b>${index + 1}. ${stop.name}</b>` +
+                        `<b>${index + 1}. ${safeStopName}</b>` +
                         (!inside ? `<br><small style="color:#dc2626;">We are not available in this area yet.</small>` : "")
                     );
                 markers.push(marker);
@@ -238,10 +249,12 @@
                 const nameSpan = document.createElement("span");
                 nameSpan.className = "stop-name";
                 nameSpan.title = stop.name;
+                nameSpan.textContent = `${index + 1}. ${stop.name}`;
                 if (!inside) {
-                    nameSpan.innerHTML = `${index + 1}. ${stop.name} <small style="color:#f87171;">(Not available yet)</small>`;
-                } else {
-                    nameSpan.textContent = `${index + 1}. ${stop.name}`;
+                    const warn = document.createElement("small");
+                    warn.style.color = "#f87171";
+                    warn.textContent = " (Not available yet)";
+                    nameSpan.appendChild(warn);
                 }
 
                 const actions = document.createElement("div");
@@ -313,10 +326,22 @@
 
                     const item = document.createElement("div");
                     item.className = "search-item";
-                    item.innerHTML =
-                        `<b>${mainName}</b>` +
-                        (subtitle ? `<small>${subtitle}</small>` : "") +
-                        (!inside ? `<small class="warn">Not available in this area yet</small>` : "");
+
+                    const titleEl = document.createElement("b");
+                    titleEl.textContent = mainName;
+                    item.appendChild(titleEl);
+
+                    if (subtitle) {
+                        const subEl = document.createElement("small");
+                        subEl.textContent = subtitle;
+                        item.appendChild(subEl);
+                    }
+                    if (!inside) {
+                        const warnEl = document.createElement("small");
+                        warnEl.className = "warn";
+                        warnEl.textContent = "Not available in this area yet";
+                        item.appendChild(warnEl);
+                    }
 
                     item.onclick = () => {
                         if (editingIndex !== null) {
@@ -392,35 +417,44 @@
                 console.warn("Reverse geocode failed:", err);
             }
 
-            const safeName = placeName.replace(/'/g, "\\'");
-            const outsideNote = !isServiceable(lat, lng)
-                ? `<small style="color:#dc2626; font-weight:600; display:block; margin-bottom:6px;">We are not available in this area yet.</small>`
-                : "";
+            const container = document.createElement("div");
+            container.style.cssText = "color:#0f172a; font-family:system-ui,sans-serif; min-width:190px;";
 
-            popup.setContent(`
-                <div style="color:#0f172a; font-family:system-ui,sans-serif; min-width:190px;">
-                    <b style="font-size:13px; display:block;">${placeName}</b>
-                    <small style="color:#475569; display:block; margin:2px 0 6px;">${subtitle}</small>
-                    ${outsideNote}
-                    <button onclick="addStopFromPopup('${safeName}', ${lat}, ${lng})"
-                        style="width:100%; background:#2563eb; color:#fff; border:none; border-radius:4px; padding:6px 8px; font-size:12px; font-weight:600; cursor:pointer;">
-                        + Add as Stop
-                    </button>
-                </div>
-            `);
+            const titleEl = document.createElement("b");
+            titleEl.style.cssText = "font-size:13px; display:block;";
+            titleEl.textContent = placeName;
+            container.appendChild(titleEl);
+
+            const subEl = document.createElement("small");
+            subEl.style.cssText = "color:#475569; display:block; margin:2px 0 6px;";
+            subEl.textContent = subtitle;
+            container.appendChild(subEl);
+
+            if (!isServiceable(lat, lng)) {
+                const warnEl = document.createElement("small");
+                warnEl.style.cssText = "color:#dc2626; font-weight:600; display:block; margin-bottom:6px;";
+                warnEl.textContent = "We are not available in this area yet.";
+                container.appendChild(warnEl);
+            }
+
+            const addBtn = document.createElement("button");
+            addBtn.style.cssText = "width:100%; background:#2563eb; color:#fff; border:none; border-radius:4px; padding:6px 8px; font-size:12px; font-weight:600; cursor:pointer;";
+            addBtn.textContent = "+ Add as Stop";
+            addBtn.addEventListener("click", () => {
+                stops.push({ name: placeName, lat, lon: lng });
+                resetEditMode();
+                clearRouteLine();
+                const inside = isServiceable(lat, lng);
+                document.getElementById("result").textContent = inside
+                    ? "Stops changed. Click 'Optimize Route' to recalculate."
+                    : "Added out-of-area stop. Service is not available at this location yet.";
+                renderStops(false);
+                map.closePopup();
+            });
+            container.appendChild(addBtn);
+
+            popup.setContent(container);
         });
-
-        window.addStopFromPopup = (name, lat, lon) => {
-            stops.push({ name, lat, lon });
-            resetEditMode();
-            clearRouteLine();
-            const inside = isServiceable(lat, lon);
-            document.getElementById("result").textContent = inside
-                ? "Stops changed. Click 'Optimize Route' to recalculate."
-                : "Added out-of-area stop. Service is not available at this location yet.";
-            renderStops(false);
-            map.closePopup();
-        };
 
         async function drawRoadRoute(orderedStops) {
             clearRouteLine();
@@ -466,8 +500,8 @@
                     renderStops(true);
                     const road = await drawRoadRoute(stops);
                     document.getElementById("result").innerHTML =
-                        `<b>Loaded Route #${r.id}</b><br>` +
-                        (road ? `Road Distance: <b>${road.roadKm} km</b> (~${road.durationMin} min)` : `Straight-line: <b>${r.total_distance_km} km</b>`);
+                        `<b>Loaded Route #${escapeHtml(r.id)}</b><br>` +
+                        (road ? `Road Distance: <b>${escapeHtml(road.roadKm)} km</b> (~${escapeHtml(road.durationMin)} min)` : `Straight-line: <b>${escapeHtml(r.total_distance_km)} km</b>`);
                 };
                 historyList.appendChild(li);
             });
@@ -489,7 +523,10 @@
 
             const data = await res.json();
             if (!res.ok) {
-                document.getElementById("result").innerHTML = `<span style="color:#f87171;">${data.detail || "Something went wrong."}</span>`;
+                const errMsg = typeof data.detail === "string"
+                    ? data.detail
+                    : "Something went wrong. Please check your stops (max 20 allowed).";
+                document.getElementById("result").innerHTML = `<span style="color:#f87171;">${escapeHtml(errMsg)}</span>`;
                 return;
             }
 
@@ -498,12 +535,12 @@
             renderStops(true);
             const road = await drawRoadRoute(stops);
 
-            let html = `<b>Optimized! (Route #${data.route_id})</b><br>`;
+            let html = `<b>Optimized! (Route #${escapeHtml(data.route_id)})</b><br>`;
             if (road) {
-                html += `Real Road: <b>${road.roadKm} km</b> (~<b>${road.durationMin} min</b>)<br>`;
+                html += `Real Road: <b>${escapeHtml(road.roadKm)} km</b> (~<b>${escapeHtml(road.durationMin)} min</b>)<br>`;
             }
-            html += `Before: ${data.original_distance_km} km → After: ${data.total_distance_km} km<br>`;
-            html += `<span class="badge">Saved ${data.saved_km} km (${data.saved_percent}%)</span>`;
+            html += `Before: ${escapeHtml(data.original_distance_km)} km → After: ${escapeHtml(data.total_distance_km)} km<br>`;
+            html += `<span class="badge">Saved ${escapeHtml(data.saved_km)} km (${escapeHtml(data.saved_percent)}%)</span>`;
             document.getElementById("result").innerHTML = html;
 
             loadHistory();
